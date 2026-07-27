@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import api from '../services/api'
+import VehicleForm from '../components/VehicleForm'
+import VehicleTable from '../components/VehicleTable'
+import ErrorAlert from '../components/ErrorAlert'
+import SuccessAlert from '../components/SuccessAlert'
+import Modal from '../components/Modal'
 
-/**
- * Admin page for managing vehicle inventory.
- * Admins can add, update, delete, and restock vehicles.
- */
 function AdminPage() {
   const [vehicles, setVehicles] = useState([])
   const [loading, setLoading] = useState(true)
@@ -12,15 +13,14 @@ function AdminPage() {
   const [successMessage, setSuccessMessage] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState(null)
-  const [formData, setFormData] = useState({
-    make: '',
-    model: '',
-    category: '',
-    price: '',
-    quantity: '',
-  })
-  const [restockVehicleId, setRestockVehicleId] = useState(null)
-  const [restockQuantity, setRestockQuantity] = useState(1)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const [restockVehicle, setRestockVehicle] = useState(null)
+  const [restockQuantity, setRestockQuantity] = useState('')
+  const [isRestocking, setIsRestocking] = useState(false)
+
+  const [deleteVehicle, setDeleteVehicle] = useState(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
     loadVehicles()
@@ -29,6 +29,7 @@ function AdminPage() {
   const loadVehicles = async () => {
     try {
       setLoading(true)
+      setError(null)
       const data = await api.listVehicles(0, 100)
       setVehicles(data.items || [])
     } catch (err) {
@@ -38,9 +39,9 @@ function AdminPage() {
     }
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
+  const handleFormSubmit = async (formData) => {
     try {
+      setIsSubmitting(true)
       setError(null)
       if (editingVehicle) {
         await api.updateVehicle(editingVehicle.id, formData)
@@ -49,287 +50,260 @@ function AdminPage() {
         await api.createVehicle(formData)
         setSuccessMessage('Vehicle created successfully')
       }
-      setFormData({
-        make: '',
-        model: '',
-        category: '',
-        price: '',
-        quantity: '',
-      })
-      setEditingVehicle(null)
       setShowForm(false)
+      setEditingVehicle(null)
       loadVehicles()
       setTimeout(() => setSuccessMessage(null), 5000)
     } catch (err) {
       setError(err.response?.data?.detail || 'Operation failed')
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   const handleEdit = (vehicle) => {
     setEditingVehicle(vehicle)
-    setFormData({
-      make: vehicle.make,
-      model: vehicle.model,
-      category: vehicle.category,
-      price: vehicle.price,
-      quantity: vehicle.quantity.toString(),
-    })
     setShowForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleDelete = async (vehicleId) => {
-    if (window.confirm('Are you sure you want to delete this vehicle?')) {
-      try {
-        setError(null)
-        await api.deleteVehicle(vehicleId)
-        setSuccessMessage('Vehicle deleted successfully')
-        loadVehicles()
-        setTimeout(() => setSuccessMessage(null), 5000)
-      } catch (err) {
-        setError(err.response?.data?.detail || 'Delete failed')
-      }
+  const handleRestock = (vehicle) => {
+    setRestockVehicle(vehicle)
+    setRestockQuantity('')
+  }
+
+  const submitRestock = async () => {
+    if (!restockQuantity || parseInt(restockQuantity) <= 0) {
+      setError('Please enter a valid quantity')
+      return
     }
-  }
 
-  const handleRestock = async (e) => {
-    e.preventDefault()
     try {
+      setIsRestocking(true)
       setError(null)
       const response = await api.restockVehicle(
-        restockVehicleId,
+        restockVehicle.id,
         parseInt(restockQuantity)
       )
-      setSuccessMessage(response.message)
-      setRestockVehicleId(null)
-      setRestockQuantity(1)
+      setSuccessMessage(response.message || 'Vehicle restocked successfully')
+      setRestockVehicle(null)
+      setRestockQuantity('')
       loadVehicles()
       setTimeout(() => setSuccessMessage(null), 5000)
     } catch (err) {
       setError(err.response?.data?.detail || 'Restock failed')
+    } finally {
+      setIsRestocking(false)
     }
   }
 
-  if (loading && vehicles.length === 0) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <p className="text-center text-gray-500">Loading vehicles...</p>
-      </div>
-    )
+  const handleDeleteConfirm = (vehicle) => {
+    setDeleteVehicle(vehicle)
+  }
+
+  const submitDelete = async () => {
+    try {
+      setIsDeleting(true)
+      setError(null)
+      await api.deleteVehicle(deleteVehicle.id)
+      setSuccessMessage('Vehicle deleted successfully')
+      setDeleteVehicle(null)
+      loadVehicles()
+      setTimeout(() => setSuccessMessage(null), 5000)
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Delete failed')
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  const handleCancel = () => {
+    setShowForm(false)
+    setEditingVehicle(null)
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8">
-      <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-bold">Admin Panel</h1>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+        <div>
+          <h1 className="text-3xl sm:text-4xl font-bold text-gray-900">Admin Panel</h1>
+          <p className="text-gray-600 mt-1">Manage your vehicle inventory</p>
+        </div>
         <button
           onClick={() => {
-            setShowForm(!showForm)
-            setEditingVehicle(null)
-            setFormData({
-              make: '',
-              model: '',
-              category: '',
-              price: '',
-              quantity: '',
-            })
+            if (showForm) {
+              handleCancel()
+            } else {
+              setShowForm(true)
+              setEditingVehicle(null)
+            }
           }}
-          className="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 transition"
+          disabled={isSubmitting}
+          className="w-full sm:w-auto bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500 transition font-medium"
+          aria-label={showForm ? 'Cancel adding vehicle' : 'Add new vehicle'}
         >
-          {showForm ? 'Cancel' : 'Add Vehicle'}
+          {showForm ? 'Cancel' : '+ Add Vehicle'}
         </button>
       </div>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-6">
-          {error}
-        </div>
-      )}
+      <ErrorAlert message={error} onDismiss={() => setError(null)} />
+      <SuccessAlert message={successMessage} onDismiss={() => setSuccessMessage(null)} />
 
-      {successMessage && (
-        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded mb-6">
-          {successMessage}
-        </div>
-      )}
-
-      {/* Add/Edit Form */}
       {showForm && (
-        <div className="bg-gray-50 p-6 rounded-lg mb-8 border border-gray-200">
-          <h2 className="text-xl font-semibold mb-4">
+        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-8 shadow-sm">
+          <h2 className="text-xl font-semibold text-gray-900 mb-6">
             {editingVehicle ? 'Edit Vehicle' : 'Add New Vehicle'}
           </h2>
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Make</label>
-              <input
-                type="text"
-                required
-                value={formData.make}
-                onChange={(e) =>
-                  setFormData({ ...formData, make: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Model</label>
-              <input
-                type="text"
-                required
-                value={formData.model}
-                onChange={(e) =>
-                  setFormData({ ...formData, model: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Category</label>
-              <input
-                type="text"
-                required
-                value={formData.category}
-                onChange={(e) =>
-                  setFormData({ ...formData, category: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Price</label>
-              <input
-                type="number"
-                step="0.01"
-                required
-                value={formData.price}
-                onChange={(e) =>
-                  setFormData({ ...formData, price: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Quantity</label>
-              <input
-                type="number"
-                required
-                value={formData.quantity}
-                onChange={(e) =>
-                  setFormData({ ...formData, quantity: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded"
-              />
-            </div>
-            <div className="flex items-end">
-              <button
-                type="submit"
-                className="w-full bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition"
-              >
-                {editingVehicle ? 'Update' : 'Create'}
-              </button>
-            </div>
-          </form>
+          <VehicleForm
+            initialData={
+              editingVehicle
+                ? {
+                    make: editingVehicle.make,
+                    model: editingVehicle.model,
+                    category: editingVehicle.category,
+                    price: editingVehicle.price,
+                    quantity: editingVehicle.quantity.toString(),
+                  }
+                : undefined
+            }
+            onSubmit={handleFormSubmit}
+            isLoading={isSubmitting}
+            isEditing={!!editingVehicle}
+          />
         </div>
       )}
 
-      {/* Vehicles Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-gray-300">
-          <thead className="bg-gray-100">
-            <tr>
-              <th className="border border-gray-300 px-4 py-2 text-left">Make</th>
-              <th className="border border-gray-300 px-4 py-2 text-left">Model</th>
-              <th className="border border-gray-300 px-4 py-2 text-left">Category</th>
-              <th className="border border-gray-300 px-4 py-2 text-right">Price</th>
-              <th className="border border-gray-300 px-4 py-2 text-right">Quantity</th>
-              <th className="border border-gray-300 px-4 py-2 text-center">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {vehicles.length === 0 ? (
-              <tr>
-                <td colSpan="6" className="border border-gray-300 px-4 py-2 text-center text-gray-500">
-                  No vehicles found
-                </td>
-              </tr>
-            ) : (
-              vehicles.map((vehicle) => (
-                <tr key={vehicle.id} className="hover:bg-gray-50">
-                  <td className="border border-gray-300 px-4 py-2">{vehicle.make}</td>
-                  <td className="border border-gray-300 px-4 py-2">{vehicle.model}</td>
-                  <td className="border border-gray-300 px-4 py-2">{vehicle.category}</td>
-                  <td className="border border-gray-300 px-4 py-2 text-right">
-                    ${parseFloat(vehicle.price).toFixed(2)}
-                  </td>
-                  <td className="border border-gray-300 px-4 py-2 text-right">
-                    {vehicle.quantity}
-                  </td>
-                  <td className="border border-gray-300 px-4 py-2 text-center space-x-2">
-                    <button
-                      onClick={() => handleEdit(vehicle)}
-                      className="bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 transition text-sm"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => setRestockVehicleId(vehicle.id)}
-                      className="bg-yellow-600 text-white px-3 py-1 rounded hover:bg-yellow-700 transition text-sm"
-                    >
-                      Restock
-                    </button>
-                    <button
-                      onClick={() => handleDelete(vehicle.id)}
-                      className="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700 transition text-sm"
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      <div className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-gray-200">
+          <h2 className="text-xl font-semibold text-gray-900">
+            Vehicles ({vehicles.length})
+          </h2>
+        </div>
+        <div className="p-6">
+          <VehicleTable
+            vehicles={vehicles}
+            isLoading={loading}
+            onEdit={handleEdit}
+            onDelete={handleDeleteConfirm}
+            onRestock={handleRestock}
+          />
+        </div>
       </div>
 
-      {/* Restock Modal */}
-      {restockVehicleId && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg p-8 max-w-md w-full">
-            <h2 className="text-2xl font-bold mb-4">Restock Vehicle</h2>
-            <form onSubmit={handleRestock}>
-              <div className="mb-6">
-                <label className="block text-sm font-medium mb-2">
-                  Quantity to Add
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={restockQuantity}
-                  onChange={(e) => setRestockQuantity(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded"
-                />
-              </div>
-              <div className="flex gap-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRestockVehicleId(null)
-                    setRestockQuantity(1)
-                  }}
-                  className="flex-1 bg-gray-300 text-gray-800 px-4 py-2 rounded hover:bg-gray-400 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition"
-                >
-                  Restock
-                </button>
-              </div>
-            </form>
+      <Modal
+        isOpen={!!restockVehicle}
+        title="Restock Vehicle"
+        onClose={() => {
+          setRestockVehicle(null)
+          setRestockQuantity('')
+        }}
+        isLoading={isRestocking}
+      >
+        {restockVehicle && (
+          <div className="space-y-6">
+            <div>
+              <p className="text-sm text-gray-600 mb-2">Vehicle</p>
+              <p className="font-semibold text-gray-900">
+                {restockVehicle.make} {restockVehicle.model}
+              </p>
+              <p className="text-sm text-gray-600 mt-1">
+                Current quantity: <span className="font-semibold">{restockVehicle.quantity}</span>
+              </p>
+            </div>
+            <div>
+              <label htmlFor="restock-quantity" className="block text-sm font-medium text-gray-700 mb-2">
+                Quantity to Add <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="restock-quantity"
+                type="number"
+                min="1"
+                value={restockQuantity}
+                onChange={(e) => setRestockQuantity(e.target.value)}
+                placeholder="Enter quantity"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-500 transition"
+                disabled={isRestocking}
+              />
+            </div>
+            <div className="flex gap-4">
+              <button
+                onClick={() => {
+                  setRestockVehicle(null)
+                  setRestockQuantity('')
+                }}
+                disabled={isRestocking}
+                className="flex-1 bg-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-400 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                aria-label="Cancel restock"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitRestock}
+                disabled={isRestocking || !restockQuantity}
+                className="flex-1 bg-yellow-600 text-white px-4 py-2 rounded-lg hover:bg-yellow-700 disabled:bg-gray-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-yellow-500 transition font-medium"
+                aria-label="Confirm restock"
+              >
+                {isRestocking ? 'Processing...' : 'Restock'}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={!!deleteVehicle}
+        title="Delete Vehicle"
+        onClose={() => setDeleteVehicle(null)}
+        isLoading={isDeleting}
+      >
+        {deleteVehicle && (
+          <div className="space-y-6">
+            <div>
+              <div className="flex items-center justify-center h-12 w-12 rounded-full bg-red-100 mx-auto">
+                <svg
+                  className="h-6 w-6 text-red-600"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 9v2m0 4v2m0 0v2m0-0H9m3 0h3"
+                  />
+                </svg>
+              </div>
+              <p className="text-sm text-gray-600 mt-4 text-center">
+                Are you sure you want to delete{' '}
+                <strong>
+                  {deleteVehicle.make} {deleteVehicle.model}
+                </strong>
+                ? This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex gap-4">
+              <button
+                onClick={() => setDeleteVehicle(null)}
+                disabled={isDeleting}
+                className="flex-1 bg-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-400 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                aria-label="Cancel delete"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitDelete}
+                disabled={isDeleting}
+                className="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-red-500 transition font-medium"
+                aria-label="Confirm delete"
+              >
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
